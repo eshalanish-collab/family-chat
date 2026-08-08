@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Family Chat</title>
+<style>
+  body { font-family: Arial; margin:0; display:flex; height:100vh; }
+  #sidebar { width:200px; background:#2c3e50; color:white; }
+  #sidebar div { padding:15px; cursor:pointer; }
+  #sidebar div.active { background:#34495e; }
+  #main { flex:1; display:flex; flex-direction:column; }
+  #messages { flex:1; padding:15px; overflow-y:auto; background:#ecf0f1; }
+  .msg { margin-bottom:10px; }
+  .msg.me { text-align:right; }
+  .bubble { display:inline-block; padding:8px 12px; border-radius:10px; background:white; }
+  .msg.me .bubble { background:#4CAF50; color:white; }
+  #inputArea { display:flex; padding:10px; }
+  #inputArea input { flex:1; padding:10px; }
+  #inputArea button { padding:10px 20px; }
+</style>
+</head>
+<body>
+<div id="sidebar"></div>
+<div id="main">
+  <div id="messages"></div>
+  <div id="inputArea">
+    <input type="text" id="msgInput" placeholder="Type a message..." />
+    <button onclick="sendMessage()">Send</button>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const username = localStorage.getItem('username');
+const token = localStorage.getItem('token');
+if (!username || !token) window.location.href='/login.html';
+
+const ALL_USERS = ["Eshal","Shabna","Anish"]; // must match users.js exactly
+const otherUsers = ALL_USERS.filter(u => u !== username);
+
+function getRoomId(a,b){ return [a,b].sort().join('-'); }
+
+const rooms = [
+  ...otherUsers.map(u => ({ id: getRoomId(username,u), label: 'Chat with ' + u })),
+  { id: 'family-group', label: 'Family Group' }
+];
+
+let currentRoom = rooms[0].id;
+const messagesByRoom = {};
+rooms.forEach(r => messagesByRoom[r.id] = []);
+
+const socket = io({ auth: { token } });
+
+const sidebar = document.getElementById('sidebar');
+rooms.forEach(r => {
+  const div = document.createElement('div');
+  div.innerText = r.label;
+  div.dataset.room = r.id;
+  div.onclick = () => switchRoom(r.id);
+  sidebar.appendChild(div);
+});
+
+function switchRoom(roomId) {
+  currentRoom = roomId;
+  [...sidebar.children].forEach(c => c.classList.toggle('active', c.dataset.room === roomId));
+  renderMessages();
+}
+switchRoom(rooms[0].id);
+
+function renderMessages() {
+  const box = document.getElementById('messages');
+  box.innerHTML = '';
+  messagesByRoom[currentRoom].forEach(m => {
+    const div = document.createElement('div');
+    div.className = 'msg ' + (m.from === username ? 'me' : 'them');
+    div.innerHTML = '<div class="bubble"><b>' + (m.from===username?'You':m.from) + ':</b> ' + m.text + ' <small>' + m.time + '</small></div>';
+    box.appendChild(div);
+  });
+  box.scrollTop = box.scrollHeight;
+}
+
+socket.on('receive-message', (data) => {
+  if (!messagesByRoom[data.room]) messagesByRoom[data.room] = [];
+  messagesByRoom[data.room].push(data);
+  if (data.room === currentRoom) renderMessages();
+});
+
+function sendMessage() {
+  const input = document.getElementById('msgInput');
+  const text = input.value.trim();
+  if (!text) return;
+  socket.emit('send-message', { room: currentRoom, text });
+  input.value = '';
+}
+
+document.getElementById('msgInput').addEventListener('keypress', (e) => {
+  if (e.key === 'Enter') sendMessage();
+});
+</script>
+</body>
+</html>
